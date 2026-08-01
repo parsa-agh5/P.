@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Moon in my sky</title>
+<style>
+  html, body {
+    margin: 0;
+    padding: 0;
+    background: #000;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    overflow: hidden;
+    font-family: 'Courier New', monospace;
+  }
+  #wrap {
+    position: relative;
+    width: 900px;
+    height: 1150px;
+    max-width: 100vw;
+    max-height: 100vh;
+  }
+  canvas {
+    background: #000;
+    width: 100%;
+    height: 100%;
+  }
+
+  /* ---------- Retro arcade button ---------- */
+  #startBtn {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+    background: #000;
+    color: #0ff;
+    border: 4px solid #ff00ff;
+    padding: 22px 34px;
+    font-family: 'Courier New', monospace;
+    font-weight: bold;
+    font-size: 22px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    cursor: pointer;
+    box-shadow:
+      0 0 8px #ff00ff,
+      0 0 16px #ff00ff,
+      inset 0 0 8px #0ff;
+    animation: blink 0.9s steps(1) infinite, borderCycle 2s linear infinite;
+    image-rendering: pixelated;
+    text-shadow: 0 0 6px #0ff, 0 0 12px #0ff;
+    max-width: 500px;
+  }
+  #startBtn.hidden {
+    display: none;
+  }
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.35; }
+  }
+  @keyframes borderCycle {
+    0%   { border-color: #ff00ff; box-shadow: 0 0 8px #ff00ff, 0 0 16px #ff00ff, inset 0 0 8px #0ff; }
+    33%  { border-color: #0ff;    box-shadow: 0 0 8px #0ff,    0 0 16px #0ff,    inset 0 0 8px #ff0; }
+    66%  { border-color: #ff0;    box-shadow: 0 0 8px #ff0,    0 0 16px #ff0,    inset 0 0 8px #ff00ff; }
+    100% { border-color: #ff00ff; box-shadow: 0 0 8px #ff00ff, 0 0 16px #ff00ff, inset 0 0 8px #0ff; }
+  }
+
+  /* ---------- Permission granted message ---------- */
+  #grantedMsg {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%) scale(0.2);
+    color: #0ff;
+    font-family: 'Courier New', monospace;
+    font-weight: bold;
+    font-size: 30px;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    text-align: center;
+    text-shadow: 0 0 8px #0ff, 0 0 20px #ff00ff, 0 0 32px #ff00ff;
+    opacity: 0;
+    pointer-events: none;
+    max-width: 700px;
+  }
+  #grantedMsg.show {
+    animation: grantedPop 1.8s ease forwards;
+  }
+  @keyframes grantedPop {
+    0%   { opacity: 0; transform: translate(-50%, -50%) scale(0.2); }
+    15%  { opacity: 1; transform: translate(-50%, -50%) scale(1.25); }
+    30%  { transform: translate(-50%, -50%) scale(0.95); }
+    45%  { transform: translate(-50%, -50%) scale(1.08); }
+    60%  { transform: translate(-50%, -50%) scale(1); }
+    80%  { opacity: 1; }
+    100% { opacity: 0; transform: translate(-50%, -50%) scale(1); }
+  }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <canvas id="c" width="900" height="1150"></canvas>
+  <button id="startBtn">click me if u are a fairy</button>
+  <div id="grantedMsg">you are a fairy!<br>permission granted!</div>
+</div>
+<script>
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+const cx = canvas.width / 2;
+const cy = canvas.height / 2;
+const startBtn = document.getElementById('startBtn');
+const grantedMsg = document.getElementById('grantedMsg');
+
+ctx.font = 'bold 12px Arial';
+ctx.textAlign = 'center';
+ctx.textBaseline = 'middle';
+
+function clearCanvas() {
+  ctx.fillStyle = '#000';
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+}
+clearCanvas();
+
+function scatterInBlobs(blobs, targetCount) {
+  const pts = [];
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  blobs.forEach(b => {
+    const rx = b.rx !== undefined ? b.rx : b.r;
+    const ry = b.ry !== undefined ? b.ry : b.r;
+    minX = Math.min(minX, b.dx - rx); maxX = Math.max(maxX, b.dx + rx);
+    minY = Math.min(minY, b.dy - ry); maxY = Math.max(maxY, b.dy + ry);
+  });
+  let attempts = 0;
+  while (pts.length < targetCount && attempts < targetCount * 40) {
+    attempts++;
+    const rx = minX + Math.random() * (maxX - minX);
+    const ry = minY + Math.random() * (maxY - minY);
+    const inside = blobs.some(b => {
+      const brx = b.rx !== undefined ? b.rx : b.r;
+      const bry = b.ry !== undefined ? b.ry : b.r;
+      const ddx = (rx - b.dx) / brx, ddy = (ry - b.dy) / bry;
+      return ddx * ddx + ddy * ddy <= 1;
+    });
+    if (inside) pts.push({ dx: rx, dy: ry });
+  }
+  return { pts, bounds: { minX, maxX, minY, maxY } };
+}
+
+// ============ HEART (big, moved down to make room for the sky) ============
+const heartPhrase = "the one and only moon in my sky ";
+const heartCenterX = cx;
+const heartCenterY = 740;
+
+function heartPoint(angle, scale) {
+  const x = 16 * Math.pow(Math.sin(angle), 3) * scale;
+  const y = -(13 * Math.cos(angle) - 5 * Math.cos(2 * angle) - 2 * Math.cos(3 * angle) - Math.cos(4 * angle)) * scale;
+  return { x: heartCenterX + x, y: heartCenterY + y };
+}
+
+const heartPoints = [];
+for (let scale = 13; scale < 20; scale++) {
+  for (let i = 0; i < 120; i++) {
+    const angle = i * (Math.PI * 2) / 120;
+    heartPoints.push(heartPoint(angle, scale));
+  }
+}
+
+// ============ MOON (top of screen, real 3D rotation, legible ring text) ============
+const moonCenterX = cx;
+const moonCenterY = 195;
+const moonRadius = 115;
+
+const moonFacts =
+  "the moon has no light of its own, it only reflects the sun, just like i only shine because of you. " +
+  "no matter how far apart we are, we always share the very same moon. " +
+  "the moon is slowly drifting away from earth, but i will never drift away from you. ";
+
+const moonPoints = [];
+const numLat = 20;
+for (let i = 0; i < numLat; i++) {
+  const theta = ((i + 0.5) / numLat) * Math.PI;
+  const ringRadius = moonRadius * Math.sin(theta);
+  const y = -moonRadius * Math.cos(theta);
+  if (ringRadius < 4) continue;
+  const numLong = Math.max(6, Math.round((ringRadius * Math.PI * 2) / 11));
+  for (let j = 0; j < numLong; j++) {
+    const phi0 = (j / numLong) * Math.PI * 2;
+    moonPoints.push({ ringRadius, y, phi0, ch: moonFacts[j % moonFacts.length] });
+  }
+}
+const moonRevealOrder = moonPoints.map((_, idx) => idx);
+for (let i = moonRevealOrder.length - 1; i > 0; i--) {
+  const j = Math.floor(Math.random() * (i + 1));
+  [moonRevealOrder[i], moonRevealOrder[j]] = [moonRevealOrder[j], moonRevealOrder[i]];
+}
+
+// ============ CLOUDS (bigger, elongated, deformed, drifting, twinkling) ============
+const cloudPhrase = "you are my sky ";
+
+function makeCloud(baseY, blobs, startX, speed, scale, count) {
+  const { pts } = scatterInBlobs(blobs, count);
+  let minX = Infinity, maxX = -Infinity;
+  blobs.forEach(b => {
+    const rx = b.rx !== undefined ? b.rx : b.r;
+    minX = Math.min(minX, b.dx - rx); maxX = Math.max(maxX, b.dx + rx);
+  });
+  const scaledPts = pts.map(p => ({ dx: p.dx * scale, dy: p.dy * scale, phase: Math.random() * Math.PI * 2 }));
+  const width = (maxX - minX) * scale;
+  return { baseY, pts: scaledPts, x: startX, speed, width };
+}
+
+// irregular, elongated, puffy cloud silhouettes (ellipse blobs, deliberately asymmetric)
+const cloudShapeA = [
+  { dx: -140, dy: 15, rx: 60, ry: 26 }, { dx: -70, dy: -25, rx: 55, ry: 40 },
+  { dx: 10, dy: -15, rx: 70, ry: 45 }, { dx: 90, dy: 5, rx: 60, ry: 32 },
+  { dx: 150, dy: 20, rx: 45, ry: 22 }, { dx: -20, dy: 30, rx: 90, ry: 28 },
+  { dx: 40, dy: 35, rx: 60, ry: 20 }
+];
+const cloudShapeB = [
+  { dx: -100, dy: 10, rx: 44, ry: 20 }, { dx: -40, dy: -20, rx: 46, ry: 32 },
+  { dx: 20, dy: -8, rx: 55, ry: 30 }, { dx: 80, dy: 12, rx: 40, ry: 22 },
+  { dx: -10, dy: 22, rx: 70, ry: 20 }
+];
+const cloudShapeC = [
+  { dx: -90, dy: 5, rx: 40, ry: 34 }, { dx: -20, dy: -22, rx: 60, ry: 30 },
+  { dx: 50, dy: -5, rx: 50, ry: 38 }, { dx: 110, dy: 15, rx: 42, ry: 20 },
+  { dx: 10, dy: 25, rx: 80, ry: 18 }
+];
+
+const clouds = [
+  makeCloud(95, cloudShapeA, -420, 0.35, 1.0, 420),
+  makeCloud(330, cloudShapeB, 1050, -0.28, 0.9, 320),
+  makeCloud(55, cloudShapeC, 550, 0.22, 0.85, 340),
+];
+
+clouds.forEach(cloud => {
+  cloud.revealOrder = cloud.pts.map((_, idx) => idx);
+  for (let i = cloud.revealOrder.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [cloud.revealOrder[i], cloud.revealOrder[j]] = [cloud.revealOrder[j], cloud.revealOrder[i]];
+  }
+  cloud.reveal = 0;
+});
+
+// ============ FAIRY (inside the heart, winged, sparkling, 3D-shaded) ============
+const fairyPhrase = "pari, my forever fairy ";
+const fairyCenterX = heartCenterX;
+const fairyCenterY = heartCenterY;
+const FAIRY_SCALE = 0.62; // keeps her comfortably inside the heart outline
+
+// head + long flowing hair to one side, like a fairy caught mid-flight
+const fairySkin = [
+  { dx: 4, dy: -92, rx: 13, ry: 13 },      // head
+  { dx: 24, dy: -78, rx: 6, ry: 9 },       // raised arm (upper)
+  { dx: 40, dy: -68, rx: 5, ry: 8 },       // raised arm (hand)
+  { dx: -22, dy: -62, rx: 6, ry: 9 },      // lowered arm
+  { dx: -34, dy: -50, rx: 5, ry: 7 },      // lowered hand
+  { dx: -10, dy: 42, rx: 6, ry: 11 },      // bent leg (thigh/knee)
+  { dx: -14, dy: 62, rx: 5, ry: 9 },       // bent leg (shin)
+  { dx: 16, dy: 46, rx: 6, ry: 12 },       // extended leg
+  { dx: 26, dy: 70, rx: 5, ry: 10 }        // extended leg (lower)
+];
+const fairyHair = [
+  { dx: -10, dy: -96, rx: 12, ry: 10 }, { dx: -24, dy: -84, rx: 12, ry: 12 },
+  { dx: -32, dy: -66, rx: 10, ry: 12 }, { dx: -34, dy: -46, rx: 9, ry: 11 },
+  { dx: -30, dy: -26, rx: 7, ry: 9 },
+  { dx: 20, dy: -90, rx: 8, ry: 9 }, { dx: 28, dy: -74, rx: 7, ry: 8 }
+];
+const fairyDress = [
+  { dx: 4, dy: -76, rx: 11, ry: 10 },      // bodice
+  { dx: 2, dy: -58, rx: 10, ry: 10 },      // waist
+  { dx: 0, dy: -40, rx: 15, ry: 13 },
+  { dx: -2, dy: -22, rx: 22, ry: 14 },
+  { dx: -4, dy: -4, rx: 28, ry: 14 },      // skirt flare
+  { dx: -20, dy: 6, rx: 8, ry: 9 }, { dx: 0, dy: 10, rx: 9, ry: 10 }, { dx: 18, dy: 6, rx: 8, ry: 9 } // petal-tip hem
+];
+
+// two-part wings per side like the reference: a large rounded upper wing
+// tapering to a point, and a smaller pointed lower wing
+const fairyWingsLeft = [
+  { dx: -14, dy: -74, rx: 13, ry: 11 }, { dx: -34, dy: -95, rx: 20, ry: 18 },
+  { dx: -58, dy: -108, rx: 24, ry: 21 }, { dx: -82, dy: -104, rx: 20, ry: 18 },
+  { dx: -100, dy: -86, rx: 14, ry: 13 }, { dx: -112, dy: -66, rx: 9, ry: 9 },
+  { dx: -16, dy: -58, rx: 9, ry: 8 }, { dx: -32, dy: -46, rx: 10, ry: 9 },
+  { dx: -46, dy: -30, rx: 9, ry: 8 }, { dx: -52, dy: -12, rx: 6, ry: 6 }
+];
+const fairyWingsRight = fairyWingsLeft.map(b => ({ ...b, dx: -b.dx }));
+
+const skinPts = scatterInBlobs(fairySkin, 80).pts.map(p => ({ ...p, group: 'skin' }));
+const hairPts = scatterInBlobs(fairyHair, 90).pts.map(p => ({ ...p, group: 'hair' }));
+const dressPts = scatterInBlobs(fairyDress, 200).pts.map(p => ({ ...p, group: 'dress' }));
+const wingPts = [
+  ...scatterInBlobs(fairyWingsLeft, 150).pts,
+  ...scatterInBlobs(fairyWingsRight, 150).pts
+].map(p => ({ ...p, group: 'wing' }));
+
+const fairyPointsRaw = [...skinPts, ...hairPts, ...dressPts, ...wingPts];
+let centroidX = 0, centroidY = 0;
+fairyPointsRaw.forEach(p => { centroidX += p.dx; centroidY += p.dy; });
+centroidX /= fairyPointsRaw.length;
+centroidY /= fairyPointsRaw.length;
+
+const fairyPoints = fairyPointsRaw.map((p, idx) => ({
+  dx: (p.dx - centroidX) * FAIRY_SCALE,
+  dy: (p.dy - centroidY) * FAIRY_SCALE,
+  group: p.group,
+  ch: fairyPhrase[idx % fairyPhrase.length],
+  sparkleCh: ['\u00b7', '+', '\u2727', '\u2726', '*'][idx % 5]
+}));
+
+// ============ Animation state ============
+let heartReveal = 0;
+let moonReveal = 0;
+let moonRotation = 0;
+let holdTimer = 0;
+let t = 0;
+
+const HEART_STEP = 3;
+const MOON_STEP = 2;
+const CLOUD_STEP = 4;
+const ROTATE_SPEED = 0.008;
+const HOLD_DURATION = 340;
+
+let running = false;
+
+function drawFrame() {
+  clearCanvas();
+  t++;
+
+  // ---- clouds ----
+  ctx.fillStyle = '#dfe7ff';
+  clouds.forEach(cloud => {
+    cloud.x += cloud.speed;
+    if (cloud.speed > 0 && cloud.x - cloud.width > canvas.width) cloud.x = -cloud.width;
+    else if (cloud.speed < 0 && cloud.x + cloud.width < 0) cloud.x = canvas.width + cloud.width;
+
+    const revealCount = Math.min(cloud.reveal, cloud.pts.length);
+    for (let k = 0; k < revealCount; k++) {
+      const idx = cloud.revealOrder[k];
+      const p = cloud.pts[idx];
+      const twinkle = 0.55 + 0.35 * Math.sin(t * 0.03 + p.phase);
+      ctx.globalAlpha = twinkle;
+      ctx.fillText(cloudPhrase[idx % cloudPhrase.length], cloud.x + p.dx, cloud.baseY + p.dy);
+    }
+  });
+  ctx.globalAlpha = 1;
+
+  // ---- heart ----
+  ctx.fillStyle = '#ffb6c1';
+  const hCount = Math.min(heartReveal, heartPoints.length);
+  for (let i = 0; i < hCount; i++) {
+    const p = heartPoints[i];
+    ctx.fillText(heartPhrase[i % heartPhrase.length], p.x, p.y);
+  }
+
+  // ---- fairy (fully formed, just blinks like the arcade button) ----
+  ctx.font = 'bold 8px Arial';
+  const fairyBlinkOn = Math.floor(t / 27) % 2 === 0;
+  ctx.globalAlpha = fairyBlinkOn ? 1 : 0.35;
+  for (let k = 0; k < fairyPoints.length; k++) {
+    const p = fairyPoints[k];
+    const baseX = fairyCenterX + p.dx;
+    const baseY = fairyCenterY + p.dy;
+
+    if (p.group === 'wing') {
+      ctx.fillStyle = 'hsl(110, 35%, 85%)';
+      ctx.fillText(p.sparkleCh, baseX, baseY);
+    } else if (p.group === 'skin') {
+      ctx.fillStyle = 'hsl(28, 55%, 70%)';
+      ctx.fillText(p.ch, baseX, baseY);
+    } else if (p.group === 'hair') {
+      ctx.fillStyle = 'hsl(38, 65%, 58%)';
+      ctx.fillText(p.ch, baseX, baseY);
+    } else {
+      ctx.fillStyle = 'hsl(100, 35%, 45%)';
+      ctx.fillText(p.ch, baseX, baseY);
+    }
+  }
+  ctx.globalAlpha = 1;
+
+  ctx.font = 'bold 12px Arial';
+
+  // ---- moon ----
+  const mCount = Math.min(moonReveal, moonRevealOrder.length);
+  for (let k = 0; k < mCount; k++) {
+    const p = moonPoints[moonRevealOrder[k]];
+    const phi = p.phi0 + moonRotation;
+    const x3 = p.ringRadius * Math.sin(phi);
+    const z3 = p.ringRadius * Math.cos(phi);
+    if (z3 < 0) continue;
+    const depth = p.ringRadius > 0 ? z3 / p.ringRadius : 1;
+    const lightness = 45 + depth * 35;
+    ctx.fillStyle = `hsl(50, 70%, ${lightness}%)`;
+    ctx.fillText(p.ch, moonCenterX + x3, moonCenterY + p.y);
+  }
+}
+
+function tick() {
+  if (!running) return;
+
+  if (heartReveal < heartPoints.length) heartReveal += HEART_STEP;
+  if (moonReveal < moonRevealOrder.length) moonReveal += MOON_STEP;
+  clouds.forEach(cloud => { if (cloud.reveal < cloud.pts.length) cloud.reveal += CLOUD_STEP; });
+  moonRotation += ROTATE_SPEED;
+
+  const allDone = heartReveal >= heartPoints.length &&
+                   moonReveal >= moonRevealOrder.length;
+  if (allDone) {
+    holdTimer++;
+    if (holdTimer >= HOLD_DURATION) {
+      heartReveal = 0;
+      moonReveal = 0;
+      clouds.forEach(cloud => cloud.reveal = 0);
+      holdTimer = 0;
+    }
+  }
+
+  drawFrame();
+  requestAnimationFrame(tick);
+}
+
+function beginPause() {
+  const pauseStart = performance.now();
+  function pausePulse(now) {
+    const elapsed = now - pauseStart;
+    clearCanvas();
+    ctx.fillStyle = '#ffb6c1';
+    const pulse = 0.6 + 0.4 * Math.sin(elapsed / 120);
+    ctx.globalAlpha = pulse;
+    ctx.font = 'bold 22px Arial';
+    ctx.fillText('the one and only moon in my sky', cx, cy);
+    ctx.globalAlpha = 1;
+    ctx.font = 'bold 12px Arial';
+
+    if (elapsed < 1000) {
+      requestAnimationFrame(pausePulse);
+    } else {
+      clearCanvas();
+      running = true;
+      requestAnimationFrame(tick);
+    }
+  }
+  requestAnimationFrame(pausePulse);
+}
+
+startBtn.addEventListener('click', () => {
+  startBtn.classList.add('hidden');
+  grantedMsg.classList.add('show');
+
+  setTimeout(() => {
+    grantedMsg.classList.remove('show');
+    beginPause();
+  }, 1800);
+});
+</script>
+</body>
+</html>
